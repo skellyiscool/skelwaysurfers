@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Subway Surfers 3D Browser</title>
+<style>
+  body { margin:0; overflow:hidden; background:#87CEEB; }
+  canvas { display:block; }
+</style>
+</head>
+<body>
+<script src="https://cdn.jsdelivr.net/npm/three@0.158.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.158.0/examples/js/loaders/GLTFLoader.js"></script>
+
+<script>
+let scene = new THREE.Scene();
+scene.background = new THREE.Color(0x87CEEB);
+
+let camera = new THREE.PerspectiveCamera(75, window.innerWidth/window.innerHeight, 0.1, 1000);
+let renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(window.innerWidth, window.innerHeight);
+document.body.appendChild(renderer.domElement);
+
+// ===== LIGHTS =====
+let dirLight = new THREE.DirectionalLight(0xffffff, 1);
+dirLight.position.set(20,50,20);
+scene.add(dirLight);
+scene.add(new THREE.AmbientLight(0xffffff,0.4));
+
+// ===== LANE + RAILS =====
+let laneWidth = 4;
+let lanePositions = [-5,0,5];
+
+// lanes
+for(let i=-1;i<=1;i++){
+    let geo = new THREE.BoxGeometry(laneWidth,0.1,1000);
+    let mat = new THREE.MeshLambertMaterial({color:0x555555});
+    let lane = new THREE.Mesh(geo,mat);
+    lane.position.set(i*laneWidth + i*1,0,0);
+    scene.add(lane);
+}
+
+// rails
+for(let i=-1;i<=1;i++){
+    let railGeo = new THREE.BoxGeometry(laneWidth,0.2,1000);
+    let railMat = new THREE.MeshStandardMaterial({color:0x222222});
+    let rail = new THREE.Mesh(railGeo,railMat);
+    rail.position.set(i*laneWidth + i*1,0.05,0);
+    scene.add(rail);
+}
+
+// ===== PLAYER =====
+let player, mixer;
+let loader = new THREE.GLTFLoader();
+loader.load('https://threejs.org/examples/models/gltf/RobotExpressive/RobotExpressive.glb', function(gltf){
+    player = gltf.scene;
+    player.scale.set(0.5,0.5,0.5);
+    player.position.set(0,0,-5);
+    scene.add(player);
+
+    mixer = new THREE.AnimationMixer(player);
+    gltf.animations.forEach((clip)=>{
+        mixer.clipAction(clip).play();
+    });
+});
+
+// ===== COINS =====
+let coins = [];
+function spawnCoin(){
+    let lane = lanePositions[Math.floor(Math.random()*3)];
+    let geo = new THREE.SphereGeometry(0.3,16,16);
+    let mat = new THREE.MeshStandardMaterial({color:0xffff00,emissive:0xffff00});
+    let coin = new THREE.Mesh(geo,mat);
+    coin.position.set(lane,1.5,camera.position.z - 60 - Math.random()*20);
+    scene.add(coin);
+    coins.push(coin);
+}
+
+// ===== TRAINS =====
+let trains = [];
+function spawnTrain(){
+    let lane = lanePositions[Math.floor(Math.random()*3)];
+    let geo = new THREE.BoxGeometry(3,2,10);
+    let mat = new THREE.MeshStandardMaterial({color:0x333333});
+    let train = new THREE.Mesh(geo,mat);
+    train.position.set(lane,1,camera.position.z - 60 - Math.random()*20);
+    scene.add(train);
+    trains.push(train);
+}
+
+// ===== CONTROLS =====
+let laneIndex = 1;
+let velocityY = 0;
+document.addEventListener('keydown', e=>{
+    if(e.key==='ArrowLeft' && laneIndex>0) laneIndex--;
+    if(e.key==='ArrowRight' && laneIndex<2) laneIndex++;
+    if(e.key===' ' && player && player.position.y <= 0.01) velocityY = 0.25;
+});
+
+// ===== CAMERA =====
+camera.position.set(0,6,15);
+
+// ===== GAME LOOP =====
+let clock = new THREE.Clock();
+function animate(){
+    requestAnimationFrame(animate);
+    let delta = clock.getDelta();
+
+    if(player){
+        // lane movement
+        player.position.x += (lanePositions[laneIndex] - player.position.x)*0.2;
+
+        // jump
+        velocityY -= 0.015;
+        player.position.y += velocityY;
+        if(player.position.y < 0){
+            player.position.y = 0;
+            velocityY = 0;
+        }
+
+        // animate player
+        if(mixer) mixer.update(delta);
+    }
+
+    // move trains
+    trains.forEach((t,i)=>{
+        t.position.z += 0.3;
+        if(t.position.z > camera.position.z + 10){
+            scene.remove(t); trains.splice(i,1);
+        }
+        if(player && Math.abs(t.position.z - player.position.z)<2 && Math.abs(t.position.x - player.position.x)<2){
+            alert("hit! game over");
+            location.reload();
+        }
+    });
+
+    // move coins
+    coins.forEach((c,i)=>{
+        c.position.z += 0.3;
+        if(c.position.z > camera.position.z + 10){ scene.remove(c); coins.splice(i,1); }
+        if(player && Math.abs(c.position.z - player.position.z)<2 && Math.abs(c.position.x - player.position.x)<2){
+            scene.remove(c); coins.splice(i,1);
+            console.log("coin collected!");
+        }
+    });
+
+    // spawn new trains/coins
+    if(Math.random()<0.03) spawnTrain();
+    if(Math.random()<0.02) spawnCoin();
+
+    // smooth camera
+    if(player){
+        camera.position.x += (player.position.x - camera.position.x)*0.1;
+        camera.position.z += (player.position.z + 15 - camera.position.z)*0.1;
+        camera.lookAt(player.position.x,player.position.y+1,player.position.z);
+    }
+
+    renderer.render(scene,camera);
+}
+animate();
+
+// ===== RESIZE =====
+window.addEventListener('resize', ()=>{
+    camera.aspect = window.innerWidth/window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth,window.innerHeight);
+});
+</script>
+</body>
+</html>
